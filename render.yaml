@@ -1,0 +1,14 @@
+services:
+  - type: web
+    name: hookrelay-api
+    runtime: node
+    plan: free
+    # Runs from the repo root so npm workspaces resolve.
+    buildCommand: npm ci --include=dev && npm -w backend run build && npm -w backend run db:migrate
+    startCommand: node backend/dist/index.js
+    healthCheckPath: /healthz
+    envVars:
+      - { key: NODE_VERSION, value: "22" }
+      - { key: DATABASE_URL, sync: false }
+      - { key: REDIS_URL, sync: false }
+      - { key: SECRETS_KEY, generateValue: true }
