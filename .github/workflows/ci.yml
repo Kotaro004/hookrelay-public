@@ -1,0 +1,89 @@
+name: CI
+on:
+  push:
+    branches: [main]
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: hookrelay
+          POSTGRES_PASSWORD: hookrelay
+          POSTGRES_DB: hookrelay
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U hookrelay" --health-interval 5s --health-retries 10
+      redis:
+        image: redis:7-alpine
+        ports: ['6379:6379']
+    env:
+      DATABASE_URL: postgres://hookrelay:hookrelay@localhost:5432/hookrelay
+      REDIS_URL: redis://localhost:6379
+      SECRETS_KEY: ci-only-secrets-key-not-for-production
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: npm ci
+      - run: npm -w backend run build
+      - name: Check that migrations match the schema
+        run: |
+          npm -w backend run db:generate
+          test -z "$(git status --porcelain backend/drizzle)"
+      - run: npm -w backend run db:migrate
+      - run: npm -w backend test
+      - name: Smoke test
+        run: |
+          node backend/dist/index.js &
+          curl --fail --retry 10 --retry-delay 1 --retry-all-errors http://localhost:3001/healthz
+  web:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: npm ci
+      - run: npm -w web run build
+  e2e:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: hookrelay
+          POSTGRES_PASSWORD: hookrelay
+          POSTGRES_DB: hookrelay
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U hookrelay" --health-interval 5s --health-retries 10
+      redis:
+        image: redis:7-alpine
+        ports: ['6379:6379']
+    env:
+      DATABASE_URL: postgres://hookrelay:hookrelay@localhost:5432/hookrelay
+      REDIS_URL: redis://localhost:6379
+      SECRETS_KEY: ci-only-secrets-key-not-for-production
+      ALLOW_PRIVATE_URLS: 'true'
+      API_URL: http://localhost:3001
+      DASHBOARD_PASSWORD: ci-only-password
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: npm ci
+      - run: npm run build
+      - run: npm -w backend run db:migrate
+      - name: Seed, start both apps and run the end to end test
+        run: |
+          HOOKRELAY_API_KEY=$(npm -w backend run seed | grep -o 'hrk_[0-9a-f]*')
+          export HOOKRELAY_API_KEY
+          node backend/dist/index.js > api.log 2>&1 &
+          npm -w web run start > web.log 2>&1 &
+          curl --fail --silent --retry 20 --retry-delay 1 --retry-all-errors http://localhost:3001/healthz
+          curl --silent --retry 20 --retry-delay 1 --retry-all-errors -o /dev/null http://localhost:3000
+          node scripts/e2e.mjs || { tail -n 50 api.log web.log; exit 1; }

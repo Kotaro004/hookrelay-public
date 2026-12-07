@@ -1,0 +1,35 @@
+import 'dotenv/config';
+import { randomBytes } from 'node:crypto';
+import { db, pool } from '../db/client.js';
+import { tenants, endpoints } from '../db/schema.js';
+import { generateApiKey, hashApiKey } from '../lib/auth.js';
+import { encryptSecret } from '../lib/secrets.js';
+
+async function seed() {
+  const apiKey = generateApiKey();
+  const [tenant] = await db.insert(tenants).values({
+    name: 'Demo Tenant',
+    apiKeyHash: hashApiKey(apiKey),
+  }).returning({ id: tenants.id });
+
+  const [endpoint] = await db.insert(endpoints).values({
+    tenantId: tenant.id,
+    url: 'https://httpbin.org/post',
+    description: 'Demo endpoint — replace with your own receiver',
+    secret: encryptSecret(`whsec_${randomBytes(24).toString('hex')}`),
+    subscribedEvents: ['*'],
+  }).returning({ id: endpoints.id });
+
+  console.log('Demo tenant created:', tenant.id);
+  console.log('Demo endpoint created:', endpoint.id);
+  console.log('\nAPI key (shown once; store it securely):');
+  console.log(apiKey);
+  console.log('\nSet this value as HOOKRELAY_API_KEY in web/.env.local.');
+  await pool.end();
+}
+
+seed().catch(async (error) => {
+  console.error('Seed failed:', error);
+  await pool.end();
+  process.exitCode = 1;
+});

@@ -1,0 +1,11 @@
+{
+  "name": "hookrelay",
+  "private": true,
+  "workspaces": ["backend", "web"],
+  "scripts": {
+    "dev": "concurrently \"npm -w backend run dev\" \"npm -w web run dev\"",
+    "build": "npm -w backend run build && npm -w web run build",
+    "seed": "npm -w backend run seed"
+  },
+  "devDependencies": { "concurrently": "^9.0.0" }
+}
