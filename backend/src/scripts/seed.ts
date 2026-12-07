@@ -1,15 +1,14 @@
 import 'dotenv/config';
-import { randomBytes } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { db, pool } from '../db/client.js';
 import { tenants, endpoints } from '../db/schema.js';
-import { generateApiKey, hashApiKey } from '../lib/auth.js';
 import { encryptSecret } from '../lib/secrets.js';
 
 async function seed() {
-  const apiKey = generateApiKey();
+  const apiKey = `hrk_${randomBytes(32).toString('hex')}`;
   const [tenant] = await db.insert(tenants).values({
     name: 'Demo Tenant',
-    apiKeyHash: hashApiKey(apiKey),
+    apiKeyHash: createHash('sha256').update(apiKey).digest('hex'),
   }).returning({ id: tenants.id });
 
   const [endpoint] = await db.insert(endpoints).values({
